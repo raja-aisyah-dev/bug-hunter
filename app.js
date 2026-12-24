@@ -7,7 +7,8 @@ import {
   playSuccessSound,
   playLevelUpSound,
   setMuted,
-  isMuted
+  isMuted,
+  getAudioStatus
 } from "./audio.js";
 
 const elProgress = document.getElementById("level-progress");
@@ -35,6 +36,24 @@ function announce(message) {
   });
 }
 
+function syncMuteButton() {
+  if (!elBtnMute) return;
+  const mutedNow = isMuted();
+  elBtnMute.setAttribute("aria-pressed", String(mutedNow));
+  elBtnMute.textContent = mutedNow ? "Suara: Mati" : "Suara: Aktif";
+}
+
+async function triggerSound(playFn, fallbackNote = "") {
+  const ok = await playFn();
+  if (!ok && !isMuted()) {
+    const status = getAudioStatus();
+    if (status.issue && fallbackNote) {
+      announce(fallbackNote);
+    }
+  }
+  return ok;
+}
+
 function updateMachineVisual(isSolved, customText) {
   if (!elMachinePanel) return;
   elMachinePanel.classList.remove("status-bug", "status-ok");
@@ -52,12 +71,15 @@ function renderCodeLines(level) {
   if (!elCodeLines) return;
   elCodeLines.innerHTML = "";
 
+  const activeTabIndex = selectedLineIndex ?? 0;
+
   level.lines.forEach((lineText, idx) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "code-line-btn";
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(selectedLineIndex === idx));
+    btn.tabIndex = idx === activeTabIndex ? 0 : -1;
 
     const displayLine =
       levelSolved && idx === level.bugLineIndex && appliedReplacementLine
@@ -75,6 +97,8 @@ function renderCodeLines(level) {
       if (levelSolved) return;
       selectedLineIndex = idx;
       renderCodeLines(level);
+      const updated = elCodeLines.querySelectorAll('[role="option"]')[idx];
+      updated?.focus();
       announce(`Baris ${lineNumber} dipilih.`);
     });
 
@@ -86,10 +110,16 @@ function renderCodeLines(level) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
         const nextPos = (currentPos + 1) % items.length;
+        items.forEach((item, i) => {
+          item.tabIndex = i === nextPos ? 0 : -1;
+        });
         items[nextPos].focus();
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
         const prevPos = (currentPos - 1 + items.length) % items.length;
+        items.forEach((item, i) => {
+          item.tabIndex = i === prevPos ? 0 : -1;
+        });
         items[prevPos].focus();
       }
     });
@@ -102,12 +132,15 @@ function renderFixOptions(level) {
   if (!elFixOptions) return;
   elFixOptions.innerHTML = "";
 
+  const activeTabIndex = selectedFixIndex ?? 0;
+
   level.fixes.forEach((fix, idx) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "fix-option-btn";
     btn.setAttribute("role", "radio");
     btn.setAttribute("aria-checked", String(selectedFixIndex === idx));
+    btn.tabIndex = idx === activeTabIndex ? 0 : -1;
     btn.disabled = levelSolved;
     btn.textContent = fix.label;
 
@@ -115,6 +148,9 @@ function renderFixOptions(level) {
       if (levelSolved) return;
       selectedFixIndex = idx;
       renderFixOptions(level);
+      const radios = elFixOptions.querySelectorAll('[role="radio"]:not(:disabled)');
+      const target = Array.from(radios).find((_, i) => i === idx);
+      target?.focus();
       announce(`Opsi perbaikan dipilih: ${fix.label}`);
     });
 
@@ -128,10 +164,16 @@ function renderFixOptions(level) {
       if (event.key === "ArrowDown" || event.key === "ArrowRight") {
         event.preventDefault();
         const nextPos = (currentPos + 1) % radios.length;
+        radios.forEach((item, i) => {
+          item.tabIndex = i === nextPos ? 0 : -1;
+        });
         radios[nextPos].focus();
       } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
         event.preventDefault();
         const prevPos = (currentPos - 1 + radios.length) % radios.length;
+        radios.forEach((item, i) => {
+          item.tabIndex = i === prevPos ? 0 : -1;
+        });
         radios[prevPos].focus();
       }
     });
@@ -149,6 +191,8 @@ function loadLevel(index) {
   selectedFixIndex = null;
   levelSolved = false;
   appliedReplacementLine = null;
+
+  syncMuteButton();
 
   if (elProgress) {
     elProgress.textContent = `Level ${index + 1} dari ${BUG_HUNTER_LEVELS.length}`;
@@ -178,19 +222,19 @@ function loadLevel(index) {
   announce(`${level.title}. ${level.briefing}`);
 }
 
-function handleCheckAnswer() {
+async function handleCheckAnswer() {
   if (levelSolved) return;
   const level = BUG_HUNTER_LEVELS[currentLevelIndex];
   if (!level) return;
 
   if (selectedLineIndex === null) {
-    playBugSound();
+    await triggerSound(playBugSound);
     announce("Pilih dulu baris kode yang menurutmu mengandung bug.");
     return;
   }
 
   if (selectedFixIndex === null) {
-    playBugSound();
+    await triggerSound(playBugSound);
     announce("Pilih dulu salah satu opsi perbaikan.");
     return;
   }
@@ -205,7 +249,7 @@ function handleCheckAnswer() {
     renderCodeLines(level);
     renderFixOptions(level);
     updateMachineVisual(true, "Status Mesin: Berjalan Normal");
-    playSuccessSound();
+    await triggerSound(playSuccessSound);
 
     if (elBtnCheck) {
       elBtnCheck.disabled = true;
@@ -217,7 +261,7 @@ function handleCheckAnswer() {
 
     announce(`${chosenFix.feedback} ${level.successMessage}`);
   } else {
-    playBugSound();
+    await triggerSound(playBugSound);
     updateMachineVisual(false, "Status Mesin: Masih Ada Bug");
 
     if (!isRightLine) {
@@ -230,14 +274,14 @@ function handleCheckAnswer() {
   }
 }
 
-function handleNextLevel() {
+async function handleNextLevel() {
   if (!levelSolved) return;
 
   if (currentLevelIndex < BUG_HUNTER_LEVELS.length - 1) {
-    playLevelUpSound();
+    await triggerSound(playLevelUpSound);
     loadLevel(currentLevelIndex + 1);
   } else {
-    playLevelUpSound();
+    await triggerSound(playLevelUpSound);
     updateMachineVisual(true, "Status Mesin: Semua Level Selesai");
     if (elBtnNext) {
       elBtnNext.disabled = true;
@@ -248,16 +292,19 @@ function handleNextLevel() {
   }
 }
 
-function handleToggleMute() {
+async function handleToggleMute() {
   const nextMuted = !isMuted();
-  setMuted(nextMuted);
-
-  if (elBtnMute) {
-    elBtnMute.setAttribute("aria-pressed", String(nextMuted));
-    elBtnMute.textContent = nextMuted ? "Suara: Mati" : "Suara: Aktif";
-  }
+  await setMuted(nextMuted);
+  syncMuteButton();
 
   announce(nextMuted ? "Efek suara dimatikan." : "Efek suara diaktifkan.");
+
+  if (!nextMuted) {
+    await triggerSound(
+      playSuccessSound,
+      "Audio belum dapat diputar oleh browser pada perangkat ini."
+    );
+  }
 }
 
 if (elBtnCheck) {
@@ -272,4 +319,4 @@ if (elBtnMute) {
   elBtnMute.addEventListener("click", handleToggleMute);
 }
 
-loadLevel(0); 
+loadLevel(0);
