@@ -17,23 +17,27 @@
       <h2 id="heading-briefing">Laporan Mesin</h2>
       <p id="level-title">Memuat level...</p>
       <p id="level-briefing"></p>
-          <div id="machine-panel" class="machine-panel status-bug" role="status">
+      <p id="level-target"></p>
+      <ol id="level-steps"></ol>
+      <div id="machine-panel" class="machine-panel status-bug" role="status">
         Status Mesin: Terdeteksi Bug
       </div>
     </section>
 
     <section aria-labelledby="heading-code">
       <h2 id="heading-code">Potongan Kode</h2>
-      <p>Pilih baris kode yang bermasalah menggunakan tombol panah atau klik.</p>
-      <div id="code-lines" role="listbox" aria-label="Daftar baris kode"></div>
+      <p>Pilih baris kode yang memicu bug menggunakan tombol panah atau klik.</p>
+      <div id="code-lines" role="listbox" aria-label="Daftar baris kode" translate="no"></div>
     </section>
 
     <section aria-labelledby="heading-fixes">
       <h2 id="heading-fixes">Pilihan Perbaikan</h2>
+      <p id="selection-summary">Langkah 2: Baris belum dipilih • Perbaikan belum dipilih.</p>
       <div id="fix-options" role="radiogroup" aria-label="Opsi perbaikan kode"></div>
       <div class="action-buttons">
         <button type="button" id="btn-check">Periksa Perbaikan</button>
         <button type="button" id="btn-next" disabled>Level Berikutnya</button>
+        <button type="button" id="btn-restart" hidden>Ulangi dari Level 1</button>
         <button type="button" id="btn-mute" aria-pressed="false">Suara: Aktif</button>
       </div>
     </section>

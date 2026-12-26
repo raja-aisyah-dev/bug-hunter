@@ -14,11 +14,15 @@ import {
 const elProgress = document.getElementById("level-progress");
 const elTitle = document.getElementById("level-title");
 const elBriefing = document.getElementById("level-briefing");
+const elTarget = document.getElementById("level-target");
+const elSteps = document.getElementById("level-steps");
 const elMachinePanel = document.getElementById("machine-panel");
 const elCodeLines = document.getElementById("code-lines");
+const elSelectionSummary = document.getElementById("selection-summary");
 const elFixOptions = document.getElementById("fix-options");
 const elBtnCheck = document.getElementById("btn-check");
 const elBtnNext = document.getElementById("btn-next");
+const elBtnRestart = document.getElementById("btn-restart");
 const elBtnMute = document.getElementById("btn-mute");
 const elStatus = document.getElementById("status-announcement");
 
@@ -27,6 +31,7 @@ let selectedLineIndex = null;
 let selectedFixIndex = null;
 let levelSolved = false;
 let appliedReplacementLine = null;
+let allLevelsCompleted = false;
 
 function announce(message) {
   if (!elStatus) return;
@@ -67,6 +72,47 @@ function updateMachineVisual(isSolved, customText) {
   }
 }
 
+function renderMissionGuide(level) {
+  if (elTarget) {
+    const categoryText = level.bugCategory ? `[${level.bugCategory}] ` : "";
+    elTarget.textContent = `${categoryText}${level.targetOutput || ""}`;
+  }
+
+  if (elSteps) {
+    elSteps.innerHTML = "";
+    const steps = Array.isArray(level.actionGuide) ? level.actionGuide : [];
+    steps.forEach((stepText) => {
+      const li = document.createElement("li");
+      li.textContent = stepText;
+      elSteps.appendChild(li);
+    });
+  }
+}
+
+function updateSelectionSummary(level) {
+  if (!elSelectionSummary) return;
+
+  const lineLabel =
+    selectedLineIndex === null ? "belum dipilih" : `Baris ${selectedLineIndex + 1}`;
+  const fixObj =
+    selectedFixIndex === null ? null : level?.fixes?.[selectedFixIndex];
+  const fixLabel = fixObj ? fixObj.label : "belum dipilih";
+
+  if (levelSolved && appliedReplacementLine) {
+    elSelectionSummary.textContent = `Selesai: Baris ${selectedLineIndex + 1} diperbarui menjadi "${appliedReplacementLine}".`;
+    return;
+  }
+
+  const nextAction =
+    selectedLineIndex === null
+      ? "Langkah 1: pilih baris kode."
+      : selectedFixIndex === null
+        ? "Langkah 2: pilih opsi perbaikan."
+        : "Langkah 3: siap tekan 'Periksa Perbaikan'.";
+
+  elSelectionSummary.textContent = `Status pilihan — Baris: ${lineLabel} • Opsi: ${fixLabel}. ${nextAction}`;
+}
+
 function renderCodeLines(level) {
   if (!elCodeLines) return;
   elCodeLines.innerHTML = "";
@@ -97,6 +143,7 @@ function renderCodeLines(level) {
       if (levelSolved) return;
       selectedLineIndex = idx;
       renderCodeLines(level);
+      updateSelectionSummary(level);
       const updated = elCodeLines.querySelectorAll('[role="option"]')[idx];
       updated?.focus();
       announce(`Baris ${lineNumber} dipilih.`);
@@ -148,6 +195,7 @@ function renderFixOptions(level) {
       if (levelSolved) return;
       selectedFixIndex = idx;
       renderFixOptions(level);
+      updateSelectionSummary(level);
       const radios = elFixOptions.querySelectorAll('[role="radio"]:not(:disabled)');
       const target = Array.from(radios).find((_, i) => i === idx);
       target?.focus();
@@ -191,6 +239,7 @@ function loadLevel(index) {
   selectedFixIndex = null;
   levelSolved = false;
   appliedReplacementLine = null;
+  allLevelsCompleted = false;
 
   syncMuteButton();
 
@@ -204,26 +253,32 @@ function loadLevel(index) {
     elBriefing.textContent = level.briefing;
   }
 
+  renderMissionGuide(level);
   updateMachineVisual(false, "Status Mesin: Terdeteksi Bug");
 
   if (elBtnCheck) {
     elBtnCheck.disabled = false;
   }
   if (elBtnNext) {
+    elBtnNext.hidden = false;
     elBtnNext.disabled = true;
     elBtnNext.textContent =
       index === BUG_HUNTER_LEVELS.length - 1
-        ? "Selesai Semua Level"
+        ? "Selesaikan Misi"
         : "Level Berikutnya";
+  }
+  if (elBtnRestart) {
+    elBtnRestart.hidden = true;
   }
 
   renderCodeLines(level);
   renderFixOptions(level);
-  announce(`${level.title}. ${level.briefing}`);
+  updateSelectionSummary(level);
+  announce(`${level.title}. ${level.briefing} ${level.targetOutput || ""}`);
 }
 
 async function handleCheckAnswer() {
-  if (levelSolved) return;
+  if (levelSolved || allLevelsCompleted) return;
   const level = BUG_HUNTER_LEVELS[currentLevelIndex];
   if (!level) return;
 
@@ -248,6 +303,7 @@ async function handleCheckAnswer() {
     appliedReplacementLine = chosenFix.replacementLine;
     renderCodeLines(level);
     renderFixOptions(level);
+    updateSelectionSummary(level);
     updateMachineVisual(true, "Status Mesin: Berjalan Normal");
     await triggerSound(playSuccessSound);
 
@@ -264,32 +320,50 @@ async function handleCheckAnswer() {
     await triggerSound(playBugSound);
     updateMachineVisual(false, "Status Mesin: Masih Ada Bug");
 
-    if (!isRightLine) {
+    if (!isRightLine && !isRightFix) {
+      announce(
+        `Baris ${selectedLineIndex + 1} bukan sumber bug utama dan opsi tersebut belum tepat. ${chosenFix?.feedback || ""}`
+      );
+    } else if (!isRightLine) {
       announce(
         `Baris ${selectedLineIndex + 1} bukan sumber bug utama. Periksa baris kode lainnya.`
       );
     } else {
-      announce(chosenFix.feedback || "Perbaikan belum tepat. Coba opsi lain.");
+      announce(chosenFix?.feedback || "Perbaikan belum tepat. Coba opsi lain.");
     }
   }
 }
 
 async function handleNextLevel() {
-  if (!levelSolved) return;
+  if (!levelSolved || allLevelsCompleted) return;
 
   if (currentLevelIndex < BUG_HUNTER_LEVELS.length - 1) {
     await triggerSound(playLevelUpSound);
     loadLevel(currentLevelIndex + 1);
   } else {
+    allLevelsCompleted = true;
     await triggerSound(playLevelUpSound);
     updateMachineVisual(true, "Status Mesin: Semua Level Selesai");
+    if (elBtnCheck) {
+      elBtnCheck.disabled = true;
+    }
     if (elBtnNext) {
-      elBtnNext.disabled = true;
+      elBtnNext.hidden = true;
+    }
+    if (elBtnRestart) {
+      elBtnRestart.hidden = false;
+      elBtnRestart.focus();
     }
     announce(
-      "Selamat, seluruh 5 level Bug Hunter telah selesai diperbaiki."
+      "Selamat, seluruh 5 level Bug Hunter telah selesai diperbaiki. Tekan Ulangi dari Level 1 untuk bermain lagi."
     );
   }
+}
+
+async function handleRestartGame() {
+  await triggerSound(playLevelUpSound);
+  loadLevel(0);
+  announce("Permainan diulang dari Level 1.");
 }
 
 async function handleToggleMute() {
@@ -313,6 +387,10 @@ if (elBtnCheck) {
 
 if (elBtnNext) {
   elBtnNext.addEventListener("click", handleNextLevel);
+}
+
+if (elBtnRestart) {
+  elBtnRestart.addEventListener("click", handleRestartGame);
 }
 
 if (elBtnMute) {
